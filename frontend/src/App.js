@@ -1,50 +1,96 @@
-import { useEffect } from "react";
-import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import axios from "axios";
+import "@/App.css";
+import LandingPage from "@/pages/LandingPage";
+import Dashboard from "@/pages/Dashboard";
+import BlogEmpireDetail from "@/pages/BlogEmpireDetail";
+import LaunchBlog from "@/pages/LaunchBlog";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const Home = () => {
-  const helloWorldApi = async () => {
+export const api = axios.create({
+  baseURL: API,
+  withCredentials: true,
+});
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    // Check for session_id in URL fragment
+    const hash = window.location.hash;
+    if (hash.includes('session_id=')) {
+      const sessionId = hash.split('session_id=')[1].split('&')[0];
+      processSessionId(sessionId);
+      return;
+    }
+
+    // Check existing session
+    checkSession();
+  }, []);
+
+  const processSessionId = async (sessionId) => {
     try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
+      const response = await api.post('/auth/session-data', {}, {
+        headers: { 'X-Session-ID': sessionId }
+      });
+      setUser(response.data.user);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (error) {
+      console.error('Failed to process session:', error);
+    } finally {
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
+  const checkSession = async () => {
+    try {
+      const response = await api.get('/auth/session');
+      setUser(response.data.user);
+    } catch (error) {
+      console.log('No active session');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+  const handleLogout = async () => {
+    try {
+      await api.post('/auth/logout');
+      setUser(null);
+    } catch (error) {
+      console.error('Logout failed:', error);
+    }
+  };
 
-function App() {
+  if (loading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner"></div>
+        <p>Initializing AI Command Center...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="App">
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
+          <Route path="/" element={
+            user ? <Navigate to="/dashboard" /> : <LandingPage />
+          } />
+          <Route path="/dashboard" element={
+            user ? <Dashboard user={user} onLogout={handleLogout} /> : <Navigate to="/" />
+          } />
+          <Route path="/launch" element={
+            user ? <LaunchBlog user={user} /> : <Navigate to="/" />
+          } />
+          <Route path="/empire/:empireId" element={
+            user ? <BlogEmpireDetail user={user} /> : <Navigate to="/" />
+          } />
         </Routes>
       </BrowserRouter>
     </div>
